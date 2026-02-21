@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>側踢動作分析系統 Pro (V.1.8.0)</title>
+    <link rel="stylesheet" href="style.css">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+    <div id="splashScreen" class="splash-screen">
+        <div class="splash-content">
+            <div class="splash-icon">
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M12 6v6l4 2"></path>
+                </svg>
+            </div>
+            <h1 class="splash-title">SIDE KICK PRO</h1>
+            <div class="loading-bar-container">
+                <div id="splashProgress" class="loading-bar-fill"></div>
+            </div>
+            <p id="splashStatus" class="splash-status">系統初始化中...</p>
+        </div>
+    </div>
+
+    <header class="top-bar">
+        <div class="status-indicator">
+            <span class="dot" id="systemStatusDot"></span> 
+            <span id="systemStatusText">待機中</span>
+        </div>
+        <div class="header-controls">
+            <button id="flipCamBtn" class="icon-btn-circle">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 4v6h6"></path>
+                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main class="main-container">
+        
+        <section class="viewport-area" id="captureArea">
+            <video id="cameraFeed" autoplay playsinline muted></video>
+            <canvas id="skeletonCanvas"></canvas>
+            
+            <div id="flashOverlay" class="flash-effect"></div>
+            
+            <div class="viewport-hud-layer">
+                <div class="hud-stack-left">
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_speed">0</span>
+                        <span class="hud-label">VELOCITY</span>
+                    </div>
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_ext">0</span>
+                        <span class="hud-label">ANGLE</span>
+                    </div>
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_height">--</span>
+                        <span class="hud-label">HEIGHT</span>
+                    </div>
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_balance">--</span>
+                        <span class="hud-label">BALANCE</span>
+                    </div>
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_stable">--</span>
+                        <span class="hud-label">STABLE</span>
+                    </div>
+                    <div class="hud-item">
+                        <span class="hud-val" id="rt_form">--</span>
+                        <span class="hud-label">FORM</span>
+                    </div>
+                </div>
+            </div>
+
+            <button id="manualTriggerBtn" class="manual-shutter hidden">
+                <div class="shutter-inner"></div>
+            </button>
+
+            <div id="camModeBadge" class="mode-badge">自動偵測中</div>
+        </section>
+
+        <section class="control-panel" id="rearCamControls">
+            <div class="toggle-switch">
+                <button class="toggle-btn active" data-capture="auto">
+                    <span class="dot-status blue"></span> 自動抓拍
+                </button>
+                <button class="toggle-btn" data-capture="manual">
+                    <span class="dot-status gray"></span> 手動拍攝
+                </button>
+            </div>
+        </section>
+
+        <section class="analysis-feed">
+            <h3>本次擊打評估 (Result)</h3>
+            <div class="chart-wrapper">
+                <canvas id="radarChart"></canvas>
+            </div>
+        </section>
+
+        <section class="reference-model-section">
+            <div class="label-tiny">標準動作對齊 (點擊鎖定)</div>
+            <div class="ref-container">
+                <div class="ref-card" id="refCard_g1" onclick="toggleTargetModel('g1')">
+                    <img src="g1.png" alt="High Side Kick">
+                    <div class="ref-status">
+                        <span class="icon">🎯</span> 
+                        <span class="text">高位側踢標準 (G1)</span>
+                    </div>
+                    <div class="active-indicator">GHOST 開啟</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="snapshot-section">
+            <div class="label-tiny">精彩回放</div>
+            <div class="gallery-container" id="snapshotGallery">
+                <div class="empty-hint">尚未拍攝</div>
+            </div>
+        </section>
+
+        <section class="analysis-feed">
+            <div class="feed-item">
+                <span>當前模式 (Mode)</span>
+                <span class="val" id="modeDisplay">自由訓練</span>
+            </div>
+            <div class="feed-item">
+                <span>最近擊打評分 (Score)</span>
+                <span class="val success" id="lastScore">--</span>
+            </div>
+            <div class="spacer-end"></div>
+        </section>
+    </main>
+
+    <div id="errorModal" class="modal-overlay hidden">
+        <div class="modal-box">
+            <div class="modal-title">系統警報</div>
+            <div class="modal-body" id="errorMsgBody"></div>
+            <div class="modal-footer">
+                <button id="modalReloadBtn" style="display:none; color: #e74c3c;">重新整理頁面</button>
+                <button id="modalCloseBtn">關閉</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
